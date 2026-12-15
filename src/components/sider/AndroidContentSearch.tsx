@@ -238,6 +238,25 @@ export const AndroidContentSearch = memo(function AndroidContentSearch({
     else {closeDrawerSearch()}
   }
 
+  useEffect(() => {
+    if (!isDesktop) {
+      return
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) {
+        return
+      }
+      if (document.querySelector('[role="dialog"]')) {
+        return
+      }
+      event.preventDefault()
+      dismissKeyboard()
+      onClose?.()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [isDesktop, onClose])
+
   const clearQuery = () => {
     setQuery('')
     setSelectedKey(null)
@@ -306,7 +325,9 @@ export const AndroidContentSearch = memo(function AndroidContentSearch({
                 exitSearch()
               } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                 event.preventDefault()
-                dismissKeyboard()
+                if (!isDesktop) {
+                  dismissKeyboard()
+                }
               }
             }}
           />
@@ -346,7 +367,7 @@ export const AndroidContentSearch = memo(function AndroidContentSearch({
         onTouchCancel={() => {
           touchStartYRef.current = null
         }}
-        onWheel={dismissKeyboard}
+        onWheel={isDesktop ? undefined : dismissKeyboard}
       >
         {!trimmed ? null : showSkeleton && !hasSettled ? (
           <div className={styles.skeletonList} aria-hidden="true">

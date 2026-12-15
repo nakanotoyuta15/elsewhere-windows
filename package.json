@@ -14,9 +14,11 @@
     "lint": "oxlint src rspack.config.ts",
     "format": "oxfmt --write .",
     "test": "node --experimental-transform-types --import ./tests/ts-loader.mjs --test tests/*.test.ts && node --test tests/desktop-security.test.cjs tests/desktop-secrets.test.cjs tests/desktop-network.test.cjs",
-    "desktop:dev": "pnpm build && electron .",
-    "desktop:pack": "pnpm build && electron-builder --win dir",
-    "desktop:dist": "pnpm build && electron-builder --win nsis"
+    "postinstall": "node scripts/ensure-electron.cjs",
+    "ensure:electron": "node scripts/ensure-electron.cjs",
+    "desktop:dev": "pnpm build && pnpm ensure:electron && electron .",
+    "desktop:pack": "pnpm build && pnpm ensure:electron && electron-builder --win dir",
+    "desktop:dist": "pnpm build && pnpm ensure:electron && electron-builder --win nsis"
   },
   "dependencies": {
     "@formatjs/intl-displaynames": "8.0.3",
@@ -69,7 +71,7 @@
     "asar": true,
     "electronDist": "node_modules/electron/dist",
     "directories": {
-      "output": "../../03_Output/Elsewhere-Windows-${version}"
+      "output": "release/Elsewhere-Windows-${version}"
     },
     "files": [
       "dist/**/*",

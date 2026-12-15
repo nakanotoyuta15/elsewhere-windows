@@ -62,12 +62,47 @@ import { ToolsDrawer } from '../elsewhere/tools/ToolsDrawer.js'
 import { closeToolDetail } from '../elsewhere/tools/toolDetailState.js'
 import { useCloudSyncStore } from '../elsewhere/sync/config.js'
 import { initCloudSync, notifyAppChatReady } from '../elsewhere/sync/scheduler.js'
-import { useText } from '../elsewhere/text.js'
+import { useText, type TextPicker } from '../elsewhere/text.js'
 import styles from './App.module.css'
 
 const SIDE_DRAWER_WIDTH = 326
 const SIDE_DRAWER_MS = 220
 const SIDE_DRAWER_EASING = 'cubic-bezier(0.2, 0, 0, 1)'
+
+const describeSecretError = (tx: TextPicker, code: string): string => {
+  switch (code) {
+    case 'desktop-secret-encryption-unavailable':
+      return tx(
+        'Windows 加密存储不可用，密钥未保存。请检查当前 Windows 账户。',
+        'Windows encryption storage is unavailable, so the secret was not saved. Check the current Windows account.'
+      )
+    case 'desktop-secret-read-failed':
+    case 'secret-read-failed':
+      return tx(
+        '无法读取 Windows 加密凭据。请确认仍使用原 Windows 账户；不要删除凭据文件。',
+        'Unable to read the encrypted Windows credentials. Confirm you are still using the original Windows account and do not delete the credentials file.'
+      )
+    case 'secret-migration-failed':
+      return tx(
+        '无法加密保存原有凭据，原数据保持不变。',
+        'Could not encrypt the existing credentials; the original data was left unchanged.'
+      )
+    case 'secret-write-blocked':
+      return tx(
+        '此凭据读取失败，已阻止覆盖。请恢复原 Windows 账户或凭据文件后重新打开应用。',
+        'This credential failed to read, so overwriting it was blocked. Restore the original Windows account or credentials file, then reopen the app.'
+      )
+    case 'secret-write-failed':
+    case 'desktop-secret-too-large':
+    case 'desktop-secret-unsupported-key':
+      return tx(
+        'Windows 未能保存加密凭据，请检查磁盘空间和账户权限。',
+        'Windows could not save the encrypted credentials. Check disk space and account permissions.'
+      )
+    default:
+      return code
+  }
+}
 
 const readTranslateX = (element: HTMLElement) => {
   const value = getComputedStyle(element).transform
@@ -183,6 +218,7 @@ export const App = () => {
   const saveErrors = useChatStore((state) => state.sessionSaveErrors)
   const saveError = Object.values(saveErrors).some(Boolean)
   const secretError = useSyncExternalStore(subscribeSecretErrors, getSecretError, getSecretError)
+  const secretErrorMessage = secretError ? describeSecretError(tx, secretError) : ''
   const importingHistory = useChatStore((state) => state.importingHistory)
   const frameRef = useMobileViewport(isMobile && !android && !needsApiKey)
   const drawerGesture = useAndroidDrawerGesture(
@@ -198,6 +234,7 @@ export const App = () => {
   useLayoutEffect(() => {
     document.documentElement.lang = locale
     document.documentElement.dir = direction
+    desktop?.setLocale(locale)
   }, [locale, direction])
 
   useEffect(() => {
@@ -375,7 +412,7 @@ export const App = () => {
         newChat()
       } else if (action === 'settings' || action === 'sync') {
         openSettings(action === 'settings' ? 'general' : 'sync')
-      } else if (action === 'search' && !useSettingsDialog.getState().open) {
+      } else if (action === 'search' && !document.querySelector('[role="dialog"]')) {
         openDesktopSearch()
         document.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
       }
@@ -389,6 +426,9 @@ export const App = () => {
       }
       const command = shortcuts.get((event.shiftKey ? 'Shift+' : '') + event.code)
       if (command) {
+        if (command === 'search' && document.querySelector('[role="dialog"]')) {
+          return
+        }
         event.preventDefault()
         if (!event.repeat) {
           handleAction(command)
@@ -472,9 +512,9 @@ export const App = () => {
       >
         {isMobile ? <MobileSider /> : siderCollapsed ? null : <Sider />}
         <main ref={mainRef} className={styles.main}>
-          {secretError ? (
+          {secretErrorMessage ? (
             <div className={styles.saveError} role="alert">
-              <span>{secretError}</span>
+              <span>{secretErrorMessage}</span>
               <Button variant="outlined" size="s" onClick={() => void desktop?.openDataFolder()}>
                 {tx('打开凭据文件夹', 'Open credentials folder')}
               </Button>

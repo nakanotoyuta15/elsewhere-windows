@@ -38,6 +38,7 @@ export const SessionItem = memo(function SessionItem({
   const t = useTranslate()
   const [renaming, setRenaming] = useState(false)
   const [tapHighlight, setTapHighlight] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const renameInputRef = useRef<HTMLInputElement>(null)
   const actionsRef = useRef<HTMLDivElement>(null)
   const closeTimerRef = useRef<number | undefined>(undefined)
@@ -115,11 +116,12 @@ export const SessionItem = memo(function SessionItem({
         <div className={styles.title}>{displayTitle}</div>
         <div
           ref={actionsRef}
-          className={clsx(styles.action, active && styles.actionActive)}
+          className={clsx(styles.action, active && styles.actionActive, menuOpen && styles.actionOpen)}
           onClick={(event) => event.stopPropagation()}
         >
           <Menu
             variant={android ? 'sidebar' : undefined}
+            onOpenChange={setMenuOpen}
             options={[
               {
                 key: 'rename',

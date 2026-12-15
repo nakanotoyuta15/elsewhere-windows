@@ -175,10 +175,10 @@ export const Sider = memo(function Sider({ mobile = false }: { mobile?: boolean 
   }, [])
 
   useEffect(() => {
-    if (!drawerOpen || searchOpen) {
+    if (!drawerOpen || searchOpen || desktopSearchOpen) {
       closeSelection()
     }
-  }, [closeSelection, drawerOpen, searchOpen])
+  }, [closeSelection, desktopSearchOpen, drawerOpen, searchOpen])
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>

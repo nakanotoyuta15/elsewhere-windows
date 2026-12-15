@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { desktop } from '../desktop/bridge.js'
 import { android } from './android.js'
 
 /** Web 端窄于 768px 按移动端布局；Android 客户端始终保持移动端交互壳层 */
@@ -22,7 +23,7 @@ const subscribeAndroidWide = (onChange: () => void) => {
 export const useIsMobile = () =>
   useSyncExternalStore(
     android ? subscribeNoop : subscribe,
-    () => Boolean(android) || query.matches
+    () => Boolean(android) || (!desktop && query.matches)
   )
 
 export const isAndroidWide = () => Boolean(android && androidWideQuery.matches)

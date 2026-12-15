@@ -3,7 +3,7 @@ import { android, uploadAndroidAsrAudio } from '../../app/android.js'
 import { ApiError } from '../../services/api/client.js'
 import { transcribe as transcribeWithDeepSeek } from '../../services/api/speech.js'
 import { useSettings } from '../../services/settings.js'
-import { buildAudioTranscriptionsUrl, useVoiceConfig } from './config.js'
+import { buildAudioTranscriptionsUrl, getEffectiveAsrProvider, useVoiceConfig } from './config.js'
 import { VoiceConfigError } from './tts.js'
 import type { AsrLanguage } from './types.js'
 
@@ -134,7 +134,7 @@ export const transcribeConfiguredAudio = async (
   signal?: AbortSignal
 ): Promise<string> => {
   const voiceState = useVoiceConfig.getState()
-  const provider = voiceState.config.asrProvider
+  const provider = getEffectiveAsrProvider(voiceState.config.asrProvider)
   if (provider === 'deepseek') {
     const apiKey = useSettings.getState().apiKey?.trim()
     if (!apiKey) {

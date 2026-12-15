@@ -473,20 +473,15 @@ export const mergeSecretsSnapshots = (
   }
 }
 
-export const applyMergedSettings = (merged: SettingsSyncPayload, secrets?: SecretsSyncPayload) => {
+export const applyMergedSettings = (
+  merged: SettingsSyncPayload,
+  secrets?: SecretsSyncPayload
+): boolean => {
   // 网络 I/O 期间的本地凭据变更不被覆盖：写入前重新采集本地快照再合并
   const credentials = secrets
     ? mergeSecretsSnapshots(collectLocalSecretsSnapshot(), secrets)
     : undefined
-  withSyncSuppressed(() => {
-    if (credentials) {
-      writeCredentialUpdatedAt(credentials.credentialUpdatedAt ?? {})
-    }
-    writeSettingsMeta({
-      domainUpdatedAt: merged.domainUpdatedAt,
-      tombstones: merged.tombstones,
-    })
-
+  return withSyncSuppressed(() => {
     const currentMcpAuth = new Map(
       useMcpServers.getState().servers.map((server) => [server.id, server.auth])
     )
@@ -502,40 +497,64 @@ export const applyMergedSettings = (merged: SettingsSyncPayload, secrets?: Secre
       auth: credentials?.mcpAuthSecrets[server.id] ??
         currentMcpAuth.get(server.id) ?? { type: 'none' },
     }))
-    hydrateSyncedMcpServers(mcpWithAuth)
-
-    hydrateSyncedModels(
-      merged.models.providers,
-      merged.models.activeModel,
-      credentials?.providerApiKeys
-    )
-    hydrateSyncedPrompts(merged.prompts.defaultPresetId, merged.prompts.presets)
-    hydrateSyncedVoice(merged.voice.config, credentials?.voiceSecrets)
-    hydrateSyncedSearch(merged.search, credentials?.searchApiKeys)
-    hydrateSyncedBuiltinTools(merged.tools)
-    hydrateSyncedPrefs({
-      showUsageInChat: merged.prefs.showUsageInChat,
-      titleModel: merged.prefs.titleModel,
-      sliceLongImage: merged.prefs.sliceLongImage,
-      customPdfMode: merged.prefs.customPdfMode,
-    })
+    let saved = true
+    if (!hydrateSyncedMcpServers(mcpWithAuth)) {saved = false}
+    if (
+      !hydrateSyncedModels(
+        merged.models.providers,
+        merged.models.activeModel,
+        credentials?.providerApiKeys
+      )
+    ) {
+      saved = false
+    }
+    if (!hydrateSyncedPrompts(merged.prompts.defaultPresetId, merged.prompts.presets)) {
+      saved = false
+    }
+    if (!hydrateSyncedVoice(merged.voice.config, credentials?.voiceSecrets)) {saved = false}
+    if (!hydrateSyncedSearch(merged.search, credentials?.searchApiKeys)) {saved = false}
+    if (!hydrateSyncedBuiltinTools(merged.tools)) {saved = false}
+    if (
+      !hydrateSyncedPrefs({
+        showUsageInChat: merged.prefs.showUsageInChat,
+        titleModel: merged.prefs.titleModel,
+        sliceLongImage: merged.prefs.sliceLongImage,
+        customPdfMode: merged.prefs.customPdfMode,
+      })
+    ) {
+      saved = false
+    }
 
     const currentChatConfig = useSettings.getState().chatConfig
-    hydrateSyncedSettings({
-      ...(credentials ? { apiKey: credentials.officialApiKey || null } : {}),
-      chatConfig: {
-        ...merged.prefs.chatConfig,
-        apiKey:
-          credentials?.providerApiKeys[merged.models.activeModel.providerId] ??
-          useModelProviders
-            .getState()
-            .providers.find((p) => p.id === merged.models.activeModel.providerId)?.apiKey ??
-          currentChatConfig.apiKey,
-      },
-      accountProfile: merged.prefs.accountProfile,
-      ttsVoice: merged.voice.ttsVoice,
-      autoRead: merged.voice.autoRead,
-      foldThinking: merged.prefs.foldThinking,
+    if (
+      !hydrateSyncedSettings({
+        ...(credentials ? { apiKey: credentials.officialApiKey || null } : {}),
+        chatConfig: {
+          ...merged.prefs.chatConfig,
+          apiKey:
+            credentials?.providerApiKeys[merged.models.activeModel.providerId] ??
+            useModelProviders
+              .getState()
+              .providers.find((p) => p.id === merged.models.activeModel.providerId)?.apiKey ??
+            currentChatConfig.apiKey,
+        },
+        accountProfile: merged.prefs.accountProfile,
+        ttsVoice: merged.voice.ttsVoice,
+        autoRead: merged.voice.autoRead,
+        foldThinking: merged.prefs.foldThinking,
+      })
+    ) {
+      saved = false
+    }
+    if (!saved) {return false}
+    // Advance sync metadata only after every local persistence step succeeded.
+    if (credentials) {
+      writeCredentialUpdatedAt(credentials.credentialUpdatedAt ?? {})
+    }
+    writeSettingsMeta({
+      domainUpdatedAt: merged.domainUpdatedAt,
+      tombstones: merged.tombstones,
     })
+    return true
   })
 }

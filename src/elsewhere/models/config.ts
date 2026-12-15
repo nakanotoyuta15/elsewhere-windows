@@ -511,7 +511,7 @@ const initialState = loadInitialState()
 
 export const useModelProviders = create<ModelProvidersState>(() => initialState)
 
-const commitState = (providers: ModelProviderConfig[], preferredActive?: ActiveModelRef) => {
+const commitState = (providers: ModelProviderConfig[], preferredActive?: ActiveModelRef): boolean => {
   const activeModel = resolveActiveRef(providers, preferredActive ?? useModelProviders.getState().activeModel)
   const previousKeys = new Map(
     useModelProviders.getState().providers.filter((p) => !p.builtin).map((p) => [p.id, p.apiKey.trim()])
@@ -519,8 +519,8 @@ const commitState = (providers: ModelProviderConfig[], preferredActive?: ActiveM
   const nextKeys = new Map(
     providers.filter((p) => !p.builtin).map((p) => [p.id, p.apiKey.trim()])
   )
-  if (!persistState(providers, activeModel)) {return}
-  if (!syncRuntimeChatConfig(providers, activeModel)) {return}
+  if (!persistState(providers, activeModel)) {return false}
+  if (!syncRuntimeChatConfig(providers, activeModel)) {return false}
   useModelProviders.setState({ providers, activeModel })
   for (const id of new Set([...previousKeys.keys(), ...nextKeys.keys()])) {
     if ((previousKeys.get(id) ?? '') !== (nextKeys.get(id) ?? '')) {
@@ -529,6 +529,7 @@ const commitState = (providers: ModelProviderConfig[], preferredActive?: ActiveM
   }
   touchSettingsDomain('models')
   emitSyncLocalChange('settings')
+  return true
 }
 
 export const getActiveProviderAndModel = (
@@ -587,11 +588,11 @@ export const syncActiveModelForSession = (ref?: ActiveModelRef): boolean => {
   return withSyncSuppressed(() => selectActiveModel(ref))
 }
 
-export const setProviderEnabled = (providerId: string, enabled: boolean) => {
+export const setProviderEnabled = (providerId: string, enabled: boolean): boolean => {
   const { providers, activeModel } = useModelProviders.getState()
   const target = providers.find((item) => item.id === providerId)
   if (!target || target.enabled === enabled) {
-    return
+    return false
   }
   // 不允许将所有有可用模型的供应商全部关闭到零可用状态时静默回退
   const next = providers.map((item) =>
@@ -599,15 +600,15 @@ export const setProviderEnabled = (providerId: string, enabled: boolean) => {
   )
   const hasAnyEnabled = next.some((p) => p.enabled && p.models.some((m) => m.enabled))
   if (!enabled && !hasAnyEnabled && target.builtin) {
-    return
+    return false
   }
-  commitState(next, activeModel)
+  return commitState(next, activeModel)
 }
 
 export const updateProvider = (
   providerId: string,
   patch: Partial<Pick<ModelProviderConfig, 'name' | 'format' | 'baseUrl' | 'apiKey' | 'enabled'>>
-) => {
+): boolean => {
   const { providers, activeModel } = useModelProviders.getState()
   const next = providers.map((provider) => {
     if (provider.id !== providerId) {
@@ -634,7 +635,7 @@ export const updateProvider = (
       ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
     }
   })
-  commitState(next, activeModel)
+  return commitState(next, activeModel)
 }
 
 export const addCustomProvider = (input: {
@@ -658,8 +659,7 @@ export const addCustomProvider = (input: {
     models: [],
   }
   const { providers, activeModel } = useModelProviders.getState()
-  commitState([...providers, created], activeModel)
-  return created
+  return commitState([...providers, created], activeModel) ? created : null
 }
 
 export const removeCustomProvider = (providerId: string): boolean => {
@@ -669,8 +669,8 @@ export const removeCustomProvider = (providerId: string): boolean => {
     return false
   }
   const next = providers.filter((item) => item.id !== providerId)
+  if (!commitState(next, activeModel)) {return false}
   recordDeletedSettingItem('providers', providerId)
-  commitState(next, activeModel)
   return true
 }
 
@@ -678,11 +678,11 @@ export const toggleProviderModel = (
   providerId: string,
   modelId: string,
   forcedEnabled?: boolean
-) => {
+): boolean => {
   const { providers, activeModel } = useModelProviders.getState()
   const targetProvider = providers.find((item) => item.id === providerId)
   if (!targetProvider) {
-    return
+    return false
   }
   let enabledResult = false
   let shouldAutoEnableProvider = false
@@ -718,7 +718,7 @@ export const toggleProviderModel = (
     !targetProvider.builtin &&
     officialKeyMissing &&
     activeModel.providerId === BUILTIN_DEEPSEEK_ID
-  commitState(
+  return commitState(
     next,
     shouldAutoActivate ? { providerId, modelId } : activeModel
   )
@@ -786,31 +786,30 @@ export const addManualModel = (
     !targetProvider.builtin &&
     officialKeyMissing &&
     activeModel.providerId === BUILTIN_DEEPSEEK_ID
-  commitState(
+  return commitState(
     next,
     shouldAutoActivate ? { providerId, modelId } : activeModel
   )
-  return true
 }
 
 export const mergeProviderModels = (
   providerId: string,
   fetched: readonly ParsedRemoteModel[]
-) => {
+): boolean => {
   const { providers, activeModel } = useModelProviders.getState()
   const next = providers.map((provider) =>
     provider.id === providerId
       ? { ...provider, models: mergeFetchedModels(provider.models, fetched) }
       : provider
   )
-  commitState(next, activeModel)
+  return commitState(next, activeModel)
 }
 
 export const hydrateSyncedModels = (
   incomingProviders: readonly Omit<ModelProviderConfig, 'apiKey'>[],
   preferredActive: ActiveModelRef,
   incomingApiKeys?: Readonly<Record<string, string>>
-) =>
+): boolean =>
   withSyncSuppressed(() => {
     const currentKeys = new Map(
       useModelProviders.getState().providers.map((item) => [item.id, item.apiKey])
@@ -828,5 +827,5 @@ export const hydrateSyncedModels = (
         )
         .filter((item): item is ModelProviderConfig => item !== null)
     )
-    commitState(normalized, preferredActive)
+    return commitState(normalized, preferredActive)
   })

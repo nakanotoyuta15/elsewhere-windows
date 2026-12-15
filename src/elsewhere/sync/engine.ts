@@ -113,7 +113,7 @@ export type SyncEngineDeps = {
   hydrateMemoryFromSync: typeof import('../memory/store.js').hydrateMemoryFromSync
   collectLocalSettingsSnapshot: () => SettingsSyncPayload
   collectLocalSecretsSnapshot: () => SecretsSyncPayload
-  applyMergedSettings: (merged: SettingsSyncPayload, secrets?: SecretsSyncPayload) => void
+  applyMergedSettings: (merged: SettingsSyncPayload, secrets?: SecretsSyncPayload) => boolean
   readSessionSyncHashes: () => Record<string, string>
   writeSessionSyncHashes: (hashes: Record<string, string>) => void
   dispatchFileReady: (fileId: string) => void
@@ -533,6 +533,9 @@ const syncAttachmentsPhase = async ({
   const skippedOversizedFileIds = new Set<string>()
   for (let attempt = 0; attempt <= MAX_CONFLICT_RETRIES; attempt += 1) {
     signal?.throwIfAborted()
+    let preStagedKeys: string[] = []
+    let publishAttempted = false
+    try {
     const snapshot = await readRemoteHead(backend, {
       deviceId: config.deviceId,
       resolveDek: (vk) => extractDekFromSecrets(secrets, vk.vaultId),
@@ -566,15 +569,15 @@ const syncAttachmentsPhase = async ({
 
     const batch = Boolean(backend.commitBatch)
     const collectedPuts: { path: string; bytes: Uint8Array; contentType?: string }[] = []
-    const preStagedKeys: string[] = []
     const newlyUploaded: Array<{
       id: string
       key: string
       meta: { size: number; mimeType: string; sha256: string; objectKey: string }
     }> = []
-    let uploadFailed = false
+    let uploadError: unknown = null
 
     await runWithConcurrency(uploadQueue, ATTACHMENT_CONCURRENCY, async (fileId) => {
+      try {
       signal?.throwIfAborted()
       const blob = await deps.loadFile(fileId)
       if (!blob) {
@@ -605,20 +608,18 @@ const syncAttachmentsPhase = async ({
       if (batch) {
         collectedPuts.push({ path: objectKey, bytes: encoded, contentType })
       } else {
-        try {
-          await backend.putObject(objectKey, encoded, { contentType }, signal)
-          preStagedKeys.push(objectKey)
-        } catch {
-          uploadFailed = true
-          return
-        }
+        await backend.putObject(objectKey, encoded, { contentType }, signal)
+        preStagedKeys.push(objectKey)
       }
       newlyUploaded.push({ id: fileId, key: objectKey, meta })
+      } catch (error) {
+        if (uploadError === null) {uploadError = error}
+      }
     })
 
     summary.oversizedFiles = skippedOversizedFileIds.size
-    if (uploadFailed) {
-      throw new Error('附件上传失败')
+    if (uploadError !== null) {
+      throw uploadError
     }
 
     if (newlyUploaded.length > 0) {
@@ -644,16 +645,10 @@ const syncAttachmentsPhase = async ({
       }
       if (added > 0) {
         const headBytes = encodeHead(nextManifest, snapshot.vaultKey, dek)
-        try {
-          await publishHead(backend, snapshot, headBytes, batch ? collectedPuts : [], [], signal, {
-            preStagedKeys,
-          })
-        } catch (error) {
-          if (error instanceof SyncConflictError && attempt < MAX_CONFLICT_RETRIES) {
-            continue
-          }
-          throw error
-        }
+        publishAttempted = true
+        await publishHead(backend, snapshot, headBytes, batch ? collectedPuts : [], [], signal, {
+          preStagedKeys,
+        })
         summary.uploadedFiles += added
         useCloudSyncStore.setState({
           remoteFileIds: Object.fromEntries(
@@ -710,6 +705,21 @@ const syncAttachmentsPhase = async ({
       }
     }
     return
+    } catch (error) {
+      if (!publishAttempted) {
+        for (const key of preStagedKeys) {
+          try {
+            await backend.deleteObject(key)
+          } catch {
+            // Best-effort cleanup of staged objects that no head references.
+          }
+        }
+      }
+      if (error instanceof SyncConflictError && attempt < MAX_CONFLICT_RETRIES) {
+        continue
+      }
+      throw error
+    }
   }
   throw new Error('附件同步重试次数耗尽')
 }
@@ -1464,10 +1474,14 @@ const runCloudSyncInner = async (options?: InnerSyncOptions): Promise<CloudSyncR
         }
         if (settingsHydratePayload) {
           const current = deps.collectLocalSettingsSnapshot()
-          deps.applyMergedSettings(
-            mergeSettingsSnapshots(current, settingsHydratePayload.merged),
-            settingsHydratePayload.secrets
-          )
+          if (
+            !deps.applyMergedSettings(
+              mergeSettingsSnapshots(current, settingsHydratePayload.merged),
+              settingsHydratePayload.secrets
+            )
+          ) {
+            throw new Error('无法保存同步的设置数据')
+          }
         }
         if (memoryHydratePayload) {
           await deps.hydrateMemoryFromSync(memoryHydratePayload)

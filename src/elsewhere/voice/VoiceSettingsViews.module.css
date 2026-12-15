@@ -587,6 +587,7 @@
 .sheetOverlay {
   position: fixed;
   inset: 0;
+  top: var(--desktop-titlebar-height, 0px);
   z-index: 1100;
   background: rgba(15, 17, 21, 0.36);
   display: flex;

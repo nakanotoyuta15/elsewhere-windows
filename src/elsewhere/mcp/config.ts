@@ -233,12 +233,13 @@ const normalizeAuthForCompare = (auth: McpServerAuth | undefined): string => {
   return JSON.stringify(a)
 }
 
-const updateServers = (updater: (current: McpServerConfig[]) => McpServerConfig[]) => {
+const updateServers = (
+  updater: (current: McpServerConfig[]) => McpServerConfig[]
+): boolean => {
   const previous = useMcpServers.getState().servers
   const next = updater(previous)
   const prevAuth = new Map(previous.map((server) => [server.id, normalizeAuthForCompare(server.auth)]))
-  const saved = persistServers(next)
-  if (desktop && !saved) {throw new Error('Windows 未能保存加密的工具凭据，请检查凭据错误提示。')}
+  if (!persistServers(next)) {return false}
   useMcpServers.setState({ servers: next })
   const nextAuth = new Map(next.map((server) => [server.id, normalizeAuthForCompare(server.auth)]))
   for (const id of new Set([...prevAuth.keys(), ...nextAuth.keys()])) {
@@ -248,6 +249,7 @@ const updateServers = (updater: (current: McpServerConfig[]) => McpServerConfig[
   }
   touchSettingsDomain('mcp')
   emitSyncLocalChange('settings')
+  return true
 }
 
 export const addMcpServer = (input: {
@@ -258,7 +260,7 @@ export const addMcpServer = (input: {
   lastConnectedAt?: number
   enabled?: boolean
   autoApprove?: boolean
-}): McpServerConfig => {
+}): McpServerConfig | null => {
   const normalizedUrl = normalizeMcpUrl(input.url)
   if (!normalizedUrl) {
     throw new Error('Invalid MCP server URL')
@@ -278,33 +280,31 @@ export const addMcpServer = (input: {
     })),
     ...(input.lastConnectedAt !== undefined ? { lastConnectedAt: input.lastConnectedAt } : {}),
   }
-  updateServers((current) => [...current, server])
+  if (!updateServers((current) => [...current, server])) {return null}
   return server
 }
 
 export const updateMcpServer = (
   serverId: string,
   updater: (server: McpServerConfig) => McpServerConfig
-) => {
-  updateServers((current) =>
-    current.map((item) => (item.id === serverId ? updater(item) : item))
-  )
-}
+): boolean =>
+  updateServers((current) => current.map((item) => (item.id === serverId ? updater(item) : item)))
 
-export const removeMcpServer = (serverId: string) => {
+export const removeMcpServer = (serverId: string): boolean => {
+  if (!updateServers((current) => current.filter((item) => item.id !== serverId))) {
+    return false
+  }
   recordDeletedSettingItem('mcpServers', serverId)
-  updateServers((current) => current.filter((item) => item.id !== serverId))
+  return true
 }
 
-export const setMcpServerEnabled = (serverId: string, enabled: boolean) => {
+export const setMcpServerEnabled = (serverId: string, enabled: boolean): boolean =>
   updateMcpServer(serverId, (server) => ({ ...server, enabled }))
-}
 
-export const setMcpServerAutoApprove = (serverId: string, autoApprove: boolean) => {
+export const setMcpServerAutoApprove = (serverId: string, autoApprove: boolean): boolean =>
   updateMcpServer(serverId, (server) => ({ ...server, autoApprove }))
-}
 
-export const setMcpToolEnabled = (serverId: string, rawToolName: string, enabled: boolean) => {
+export const setMcpToolEnabled = (serverId: string, rawToolName: string, enabled: boolean): boolean =>
   updateMcpServer(serverId, (server) => {
     const disabled = new Set(server.disabledTools)
     if (enabled) {
@@ -314,13 +314,12 @@ export const setMcpToolEnabled = (serverId: string, rawToolName: string, enabled
     }
     return { ...server, disabledTools: Array.from(disabled) }
   })
-}
 
 export const setMcpServerCachedTools = (
   serverId: string,
   tools: McpCachedTool[],
   connectedAt = Date.now()
-) => {
+): boolean =>
   updateMcpServer(serverId, (server) => {
     const available = new Set(tools.map((item) => item.name))
     return {
@@ -334,7 +333,6 @@ export const setMcpServerCachedTools = (
       lastConnectedAt: connectedAt,
     }
   })
-}
 
 export const getEnabledMcpToolsCount = (server: McpServerConfig): number => {
   if (!server.enabled) {
@@ -344,16 +342,18 @@ export const getEnabledMcpToolsCount = (server: McpServerConfig): number => {
   return server.cachedTools.filter((tool) => !disabled.has(tool.name)).length
 }
 
-export const replaceAllMcpServersForTest = (servers: McpServerConfig[]) => {
-  persistServers(servers)
+export const replaceAllMcpServersForTest = (servers: McpServerConfig[]): boolean => {
+  if (!persistServers(servers)) {return false}
   useMcpServers.setState({ servers })
+  return true
 }
 
-export const hydrateSyncedMcpServers = (servers: McpServerConfig[]) =>
+export const hydrateSyncedMcpServers = (servers: McpServerConfig[]): boolean =>
   withSyncSuppressed(() => {
     const normalized = servers
       .map(normalizeServerConfig)
       .filter((item): item is McpServerConfig => item !== null)
-    persistServers(normalized)
+    if (!persistServers(normalized)) {return false}
     useMcpServers.setState({ servers: normalized })
+    return true
   })

@@ -129,11 +129,13 @@ const persistState = (state: SearchToolsConfigState): boolean => {
 
 export const useSearchToolsConfig = create<SearchToolsConfigState>(() => readStored())
 
-const updateConfig = (updater: (current: SearchToolsConfigState) => SearchToolsConfigState) => {
+const updateConfig = (
+  updater: (current: SearchToolsConfigState) => SearchToolsConfigState
+): boolean => {
   const previous = useSearchToolsConfig.getState()
   const next = updater(previous)
   const saved = persistState(next)
-  if (desktop && !saved) {return}
+  if (desktop && !saved) {return false}
   useSearchToolsConfig.setState(next)
   for (const id of new Set([...Object.keys(previous.apiKeys), ...Object.keys(next.apiKeys)])) {
     const before = previous.apiKeys[id as SearchEngineKeyId]?.trim() ?? ''
@@ -144,13 +146,14 @@ const updateConfig = (updater: (current: SearchToolsConfigState) => SearchToolsC
   }
   touchSettingsDomain('search')
   emitSyncLocalChange('settings')
+  return saved
 }
 
 export const hydrateSyncedSearch = (
   patch: Partial<Omit<SearchToolsConfigState, 'apiKeys'>>,
   apiKeys?: Partial<Record<SearchEngineKeyId, string>>
-) =>
-  withSyncSuppressed(() => {
+): boolean =>
+  withSyncSuppressed(() =>
     updateConfig((current) => ({
       ...current,
       ...(patch.engine && isEngineId(patch.engine) ? { engine: patch.engine } : {}),
@@ -163,12 +166,12 @@ export const hydrateSyncedSearch = (
         : {}),
       ...(apiKeys !== undefined ? { apiKeys: { ...apiKeys } } : {}),
     }))
-  })
+  )
 
-export const setSearchEngine = (engine: SearchEngineId) =>
+export const setSearchEngine = (engine: SearchEngineId): boolean =>
   updateConfig((current) => ({ ...current, engine }))
 
-export const setSearchEngineApiKey = (engine: SearchEngineKeyId, key: string) =>
+export const setSearchEngineApiKey = (engine: SearchEngineKeyId, key: string): boolean =>
   updateConfig((current) => {
     const trimmed = key.trim()
     const nextKeys: Partial<Record<SearchEngineKeyId, string>> = Object.fromEntries(
@@ -180,13 +183,13 @@ export const setSearchEngineApiKey = (engine: SearchEngineKeyId, key: string) =>
     return { ...current, apiKeys: nextKeys }
   })
 
-export const setSearxngUrl = (searxngUrl: string) =>
+export const setSearxngUrl = (searxngUrl: string): boolean =>
   updateConfig((current) => ({ ...current, searxngUrl }))
 
-export const setWebFetchMode = (webFetchMode: WebFetchMode) =>
+export const setWebFetchMode = (webFetchMode: WebFetchMode): boolean =>
   updateConfig((current) => ({ ...current, webFetchMode }))
 
-export const setUseExternalOnOfficial = (useExternalOnOfficial: boolean) =>
+export const setUseExternalOnOfficial = (useExternalOnOfficial: boolean): boolean =>
   updateConfig((current) => ({ ...current, useExternalOnOfficial }))
 
 export const isSearchEngineReady = (

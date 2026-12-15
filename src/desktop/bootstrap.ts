@@ -7,4 +7,11 @@ if (desktop && typeof document !== 'undefined') {
   dragArea.className = 'desktopTitlebarDrag'
   dragArea.setAttribute('aria-hidden', 'true')
   document.body.appendChild(dragArea)
+  desktop.onFullscreenChange((fullscreen) => {
+    if (fullscreen) {
+      document.documentElement.dataset.desktopFullscreen = ''
+    } else {
+      delete document.documentElement.dataset.desktopFullscreen
+    }
+  })
 }

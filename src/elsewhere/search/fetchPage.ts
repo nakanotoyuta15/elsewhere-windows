@@ -1,4 +1,5 @@
 import { android, type NativeHttpResponse } from '../../app/android.js'
+import { desktop } from '../../desktop/bridge.js'
 import type { SearchToolsRuntimeConfig, ToolExecutionResult } from '../tools/types.js'
 import {
   extractReadableFromHtml,
@@ -155,7 +156,7 @@ export const fetchWebPage = async (
   rawUrl: string,
   config: SearchToolsRuntimeConfig,
   signal?: AbortSignal,
-  options?: { isAndroid?: boolean; transport?: HttpTransport }
+  options?: { isAndroid?: boolean; isDesktop?: boolean; transport?: HttpTransport }
 ): Promise<ToolExecutionResult> => {
   if (config.webFetchMode === 'off') {
     return { content: 'Web page reading is turned off.', isError: true }
@@ -169,7 +170,8 @@ export const fetchWebPage = async (
   }
 
   const transport = options?.transport ?? performHttpRequest
-  const isAndroid = options?.isAndroid ?? Boolean(android?.beginHttpRequest)
+  const prefersDirect =
+    options?.isAndroid ?? Boolean(android?.beginHttpRequest || desktop || options?.isDesktop)
   const hasOfficialKey = Boolean(config.officialApiKey.trim())
 
   const directFetch = () =>
@@ -186,7 +188,7 @@ export const fetchWebPage = async (
       signal
     )
 
-  if (isAndroid) {
+  if (prefersDirect) {
     const raw = await directFetch()
     const direct = readDirectResponse(url, raw)
     if (direct.kind === 'binary') {

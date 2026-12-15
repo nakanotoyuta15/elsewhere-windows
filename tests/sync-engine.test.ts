@@ -348,6 +348,7 @@ class DeviceHarness {
         if (secrets) {
           this.secretsPayload = structuredClone(secrets)
         }
+        return true
       },
       readSessionSyncHashes: () => ({ ...this.syncHashes }),
       writeSessionSyncHashes: (hashes) => {

@@ -109,6 +109,29 @@ describe('fetchWebPage safety & fallback', () => {
     assert.match(pdfRes.content, /non-text content/i)
   })
 
+  it('uses direct fetch on Windows desktop even when an official API key is configured', async () => {
+    const urls: string[] = []
+    const transport: HttpTransport = async (opts) => {
+      urls.push(opts.url)
+      return {
+        ok: true,
+        status: 200,
+        contentType: 'text/html',
+        text: `<!doctype html><html><head><title>Desktop</title></head><body><main><h1>Desktop article</h1><p>${'Readable paragraph content. '.repeat(8)}</p></main></body></html>`,
+      }
+    }
+
+    const res = await fetchWebPage(
+      'https://desktop.example.com/article',
+      makeConfig(),
+      undefined,
+      { isDesktop: true, transport }
+    )
+    assert.equal(res.isError, undefined)
+    assert.deepEqual(urls, ['https://desktop.example.com/article'])
+    assert.match(res.content, /Desktop article/)
+  })
+
   it('falls back to DeepSeek fetch on Android when direct fetch returns 403', async () => {
     const urls: string[] = []
     const transport: HttpTransport = async (opts) => {

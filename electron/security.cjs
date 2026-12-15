@@ -97,7 +97,7 @@ function redirectedRequest(previous, location, status) {
     // Public page GETs may follow a redirect. Never forward credentials, custom auth headers, or a request body.
     const safeHeaders = new Set(['accept', 'accept-language', 'content-language', 'content-type'])
     if (!['GET', 'HEAD'].includes(previous.method) || previous.body !== undefined || Object.keys(headers).some((name) => !safeHeaders.has(name.toLowerCase()))) {
-      throw new Error('服务器重定向到了其他地址。为保护密钥和请求内容，请直接配置最终服务地址。')
+      throw new Error('desktop-network-cross-origin-redirect-blocked')
     }
     headers = Object.fromEntries(Object.entries(headers).filter(([name]) => safeHeaders.has(name.toLowerCase())))
   }

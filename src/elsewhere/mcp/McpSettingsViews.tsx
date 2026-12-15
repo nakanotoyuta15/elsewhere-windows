@@ -213,13 +213,20 @@ export const McpServerAddView = ({
     const auth = buildAuth()
     const signature = JSON.stringify({ url: normalized, auth })
     const matchedLoaded = loadedTools?.signature === signature ? loadedTools : null
-    addMcpServer({
+    const saved = addMcpServer({
       name: name.trim(),
       url: normalized,
       auth,
       cachedTools: matchedLoaded?.tools ?? [],
       ...(matchedLoaded ? { lastConnectedAt: matchedLoaded.connectedAt } : {}),
     })
+    if (!saved) {
+      setStatus({
+        kind: 'error',
+        message: tx('无法保存该服务配置', 'Unable to save MCP server'),
+      })
+      return
+    }
     onSaved()
   }
 
@@ -461,8 +468,14 @@ export const McpServerDetailView = ({
   }
 
   const handleDelete = () => {
+    if (!removeMcpServer(server.id)) {
+      setRefreshStatus({
+        kind: 'error',
+        message: tx('无法保存该服务配置', 'Unable to save MCP server'),
+      })
+      return
+    }
     void mcpClient.terminateSession(server).catch(() => {})
-    removeMcpServer(server.id)
     onDeleted()
   }
 

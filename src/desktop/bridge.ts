@@ -24,6 +24,8 @@ export type DesktopBridge = {
   openExternal(url: string): Promise<void>
   openDataFolder(): Promise<void>
   setTheme(theme: 'light' | 'dark' | 'system'): void
+  setLocale(locale: string): void
+  onFullscreenChange(listener: (fullscreen: boolean) => void): () => void
   minimize(): void
   maximize(): void
   close(): void

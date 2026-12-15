@@ -250,12 +250,13 @@ export const saveSession = (session: Session, files: StoredFile[] = []): Promise
   })
 
 /** 未打开的会话也可重命名，只读取该会话，原子更新详情和列表。 */
-export const renameSession = (id: string, title: string): Promise<void> =>
+export const renameSession = (id: string, title: string, updatedAt = Date.now()): Promise<void> =>
   withActive('readwrite', async (tx, { slot }) => {
     const sessions = tx.objectStore(slots[slot].sessions)
     const session = await sessions.get(id)
     if (session) {
       session.title = title
+      session.updatedAt = updatedAt
       await Promise.all([
         sessions.put(session),
         tx.objectStore(slots[slot].summaries).put(storedSummary(session)),

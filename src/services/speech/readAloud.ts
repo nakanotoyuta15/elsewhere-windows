@@ -5,7 +5,7 @@ import { classifyApiError } from '../api/errors.js'
 import { TTS_SAMPLE_RATE } from '../api/speech.js'
 import { android } from '../../app/android.js'
 import { showToast } from '../../components/base/toastState.js'
-import { useVoiceConfig } from '../../elsewhere/voice/config.js'
+import { getEffectiveTtsProvider, useVoiceConfig } from '../../elsewhere/voice/config.js'
 import { SpeechTextEmptyError } from '../../elsewhere/voice/textClean.js'
 import {
   createSpeechAudioContext,
@@ -98,7 +98,7 @@ export const toggleReadAloud = (
     return
   }
   const controller = new AbortController()
-  const provider = useVoiceConfig.getState().config.ttsProvider
+  const provider = getEffectiveTtsProvider(useVoiceConfig.getState().config.ttsProvider)
   const context = provider === 'system' ? null : createSpeechAudioContext(TTS_SAMPLE_RATE)
   if (context && context.state === 'suspended') {
     void context.resume().catch(() => {})

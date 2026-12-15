@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TranslationMessage } from '../../i18n/index.js'
 import { startRecording, type Recording } from '../../services/speech/recorder.js'
 import { android } from '../../app/android.js'
-import { useVoiceConfig } from '../../elsewhere/voice/config.js'
+import { getEffectiveAsrProvider, useVoiceConfig } from '../../elsewhere/voice/config.js'
 import {
   startSystemSpeechRecognition,
   transcribeConfiguredAudio,
@@ -47,6 +47,7 @@ export const useVoiceInput = (onText: (text: string) => void) => {
   const systemPartialRef = useRef('')
   const systemPendingFinishRef = useRef<((text: string | null) => void) | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
+  const startingRef = useRef(false)
   const operationRef = useRef(0)
   const onTextRef = useRef(onText)
   onTextRef.current = onText
@@ -130,7 +131,7 @@ export const useVoiceInput = (onText: (text: string) => void) => {
       if (operationRef.current !== operation || !audio) {
         return
       }
-      const provider = useVoiceConfig.getState().config.asrProvider
+      const provider = getEffectiveAsrProvider(useVoiceConfig.getState().config.asrProvider)
       const useNativeWav = Boolean(android?.beginAsrUpload && provider === 'openai')
       controller = new AbortController()
       controllerRef.current = controller
@@ -159,13 +160,16 @@ export const useVoiceInput = (onText: (text: string) => void) => {
     if (!AVAILABLE) {
       return
     }
-    if (status !== 'idle') {
+    if (startingRef.current || status !== 'idle') {
       return
     }
+    startingRef.current = true
+    try {
     const operation = ++operationRef.current
     const voiceConfig = useVoiceConfig.getState().config
+    const asrProvider = getEffectiveAsrProvider(voiceConfig.asrProvider)
 
-    if (voiceConfig.asrProvider === 'system') {
+    if (asrProvider === 'system') {
       setStatus('recording')
       systemPartialRef.current = ''
       systemPendingFinishRef.current = null
@@ -223,9 +227,8 @@ export const useVoiceInput = (onText: (text: string) => void) => {
       return
     }
 
-    setStatus('recording')
     try {
-      const keepNativeWav = Boolean(android?.beginAsrUpload && voiceConfig.asrProvider === 'openai')
+      const keepNativeWav = Boolean(android?.beginAsrUpload && asrProvider === 'openai')
       const recording = await startRecording(
         () => {
           if (operationRef.current === operation) {
@@ -240,11 +243,16 @@ export const useVoiceInput = (onText: (text: string) => void) => {
         return
       }
       recordingRef.current = recording
+      // Start the timer and recording UI only once the microphone is actually available.
+      setStatus('recording')
     } catch (error) {
       if (operationRef.current === operation) {
         setStatus('idle')
         showToast(describeRecordingError(error))
       }
+    }
+    } finally {
+      startingRef.current = false
     }
   }, [status, finish, deliverText])
 

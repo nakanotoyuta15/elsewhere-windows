@@ -25,13 +25,15 @@ const readStorage = (): string | null => {
   }
 }
 
-const writeStorage = (data: StoredSystemPrompts) => {
+const writeStorage = (data: StoredSystemPrompts): boolean => {
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+    if (typeof localStorage === 'undefined') {
+      return false
     }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+    return true
   } catch {
-    // 隐私模式或存储受限时仍保持内存状态
+    return false
   }
 }
 
@@ -100,10 +102,13 @@ type SystemPromptsState = {
 
 export const useSystemPrompts = create<SystemPromptsState>(loadInitialState)
 
-const commitPrompts = (defaultPresetId: string | null, presets: SystemPromptPreset[]) => {
+const commitPrompts = (
+  defaultPresetId: string | null,
+  presets: SystemPromptPreset[]
+): boolean => {
   const validDefault =
     defaultPresetId && presets.some((item) => item.id === defaultPresetId) ? defaultPresetId : null
-  writeStorage({
+  const saved = writeStorage({
     initialized: true,
     defaultPresetId: validDefault,
     presets,
@@ -111,11 +116,12 @@ const commitPrompts = (defaultPresetId: string | null, presets: SystemPromptPres
   useSystemPrompts.setState({ defaultPresetId: validDefault, presets })
   touchSettingsDomain('prompts')
   emitSyncLocalChange('settings')
+  return saved
 }
 
-export const setDefaultPromptPreset = (presetId: string | null) => {
+export const setDefaultPromptPreset = (presetId: string | null): boolean => {
   const { presets } = useSystemPrompts.getState()
-  commitPrompts(presetId, presets)
+  return commitPrompts(presetId, presets)
 }
 
 export const createPromptPreset = (input: { name: string; content: string }): SystemPromptPreset | null => {
@@ -163,8 +169,7 @@ export const updatePromptPreset = (
   if (!found) {
     return false
   }
-  commitPrompts(defaultPresetId, next)
-  return true
+  return commitPrompts(defaultPresetId, next)
 }
 
 export const deletePromptPreset = (id: string): boolean => {
@@ -173,20 +178,22 @@ export const deletePromptPreset = (id: string): boolean => {
   if (next.length === presets.length) {
     return false
   }
+  if (!commitPrompts(defaultPresetId === id ? null : defaultPresetId, next)) {
+    return false
+  }
   recordDeletedSettingItem('presets', id)
-  commitPrompts(defaultPresetId === id ? null : defaultPresetId, next)
   return true
 }
 
 export const hydrateSyncedPrompts = (
   defaultPresetId: string | null,
   presets: readonly SystemPromptPreset[]
-) =>
+): boolean =>
   withSyncSuppressed(() => {
     const normalized = presets
       .map(normalizePreset)
       .filter((item): item is SystemPromptPreset => item !== null)
-    commitPrompts(defaultPresetId, normalized)
+    return commitPrompts(defaultPresetId, normalized)
   })
 
 export const resolveEffectivePrompt = (

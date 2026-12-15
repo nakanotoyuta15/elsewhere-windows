@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useAnchoredPosition, useDismiss } from './anchored.js'
 import styles from './Menu.module.css'
@@ -18,13 +18,20 @@ export const Menu = ({
   children,
   variant,
   anchorClassName,
+  onOpenChange,
 }: {
   options: MenuOption[]
   children: (props: { open: boolean; toggle: () => void }) => ReactNode
   variant?: 'sidebar' | 'userMessage' | 'assistantMessage'
   anchorClassName?: string
+  onOpenChange?: (open: boolean) => void
 }) => {
   const [open, setOpen] = useState(false)
+  const onOpenChangeRef = useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
+  useLayoutEffect(() => {
+    onOpenChangeRef.current?.(open)
+  }, [open])
   const close = () => setOpen(false)
   const sidebarMenu = variant === 'sidebar'
   const userMessageMenu = variant === 'userMessage'

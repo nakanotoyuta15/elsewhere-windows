@@ -211,11 +211,12 @@ export const setFontSize = (fontSize: number | null) => {
   useSettings.setState({ fontSize })
 }
 
-export const setFoldThinking = (foldThinking: boolean) => {
-  write(KEYS.foldThinking, String(foldThinking))
+export const setFoldThinking = (foldThinking: boolean): boolean => {
+  const saved = write(KEYS.foldThinking, String(foldThinking))
   useSettings.setState({ foldThinking })
   touchSettingsDomain('prefs')
   emitSyncLocalChange('settings')
+  return saved
 }
 export const setLocation = (value: UserLocation | null) => {
   const location = normalizeLocation(value)
@@ -228,18 +229,20 @@ export const setThemePreference = (themePreference: ThemePreference) => {
   useSettings.setState({ themePreference })
 }
 
-export const setTtsVoice = (ttsVoice: TtsVoice) => {
-  write(KEYS.ttsVoice, ttsVoice)
+export const setTtsVoice = (ttsVoice: TtsVoice): boolean => {
+  const saved = write(KEYS.ttsVoice, ttsVoice)
   useSettings.setState({ ttsVoice })
   touchSettingsDomain('voice')
   emitSyncLocalChange('settings')
+  return saved
 }
 
-export const setAutoRead = (autoRead: boolean) => {
-  write(KEYS.autoRead, String(autoRead))
+export const setAutoRead = (autoRead: boolean): boolean => {
+  const saved = write(KEYS.autoRead, String(autoRead))
   useSettings.setState({ autoRead })
   touchSettingsDomain('voice')
   emitSyncLocalChange('settings')
+  return saved
 }
 
 export const setApiKey = (apiKey: string | null) => {
@@ -277,26 +280,28 @@ export const hydrateSyncedSettings = (patch: {
   ttsVoice?: TtsVoice
   autoRead?: boolean
   foldThinking?: boolean
-}) =>
+}): boolean =>
   withSyncSuppressed(() => {
-    if (patch.apiKey !== undefined) {
-      setApiKey(patch.apiKey)
+    let saved = true
+    if (patch.apiKey !== undefined && !setApiKey(patch.apiKey)) {
+      saved = false
     }
-    if (patch.chatConfig !== undefined) {
-      setChatConfig(patch.chatConfig)
+    if (patch.chatConfig !== undefined && !setChatConfig(patch.chatConfig)) {
+      saved = false
     }
-    if (patch.accountProfile !== undefined) {
-      setAccountProfile(patch.accountProfile)
+    if (patch.accountProfile !== undefined && !setAccountProfile(patch.accountProfile)) {
+      saved = false
     }
-    if (patch.ttsVoice !== undefined) {
-      setTtsVoice(patch.ttsVoice)
+    if (patch.ttsVoice !== undefined && !setTtsVoice(patch.ttsVoice)) {
+      saved = false
     }
-    if (patch.autoRead !== undefined) {
-      setAutoRead(patch.autoRead)
+    if (patch.autoRead !== undefined && !setAutoRead(patch.autoRead)) {
+      saved = false
     }
-    if (patch.foldThinking !== undefined) {
-      setFoldThinking(patch.foldThinking)
+    if (patch.foldThinking !== undefined && !setFoldThinking(patch.foldThinking)) {
+      saved = false
     }
+    return saved
   })
 
 export const setThinking = (thinking: boolean) => {
