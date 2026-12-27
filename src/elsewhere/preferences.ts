@@ -24,11 +24,12 @@ const readBoolPref = (key: string, defaultValue: boolean): boolean => {
   }
 }
 
-const writeBoolPref = (key: string, value: boolean) => {
+const writeBoolPref = (key: string, value: boolean): boolean => {
   try {
     localStorage.setItem(key, String(value))
+    return true
   } catch {
-    // 隐私模式或存储受限时仍更新内存态
+    return false
   }
 }
 
@@ -66,15 +67,17 @@ export const useElsewherePrefs = create<ElsewherePrefsState>(() => ({
   })(),
 }))
 
-export const setShowUsageInChat = (showUsageInChat: boolean) => {
-  writeBoolPref(SHOW_USAGE_IN_CHAT_KEY, showUsageInChat)
+export const setShowUsageInChat = (showUsageInChat: boolean): boolean => {
+  const saved = writeBoolPref(SHOW_USAGE_IN_CHAT_KEY, showUsageInChat)
   useElsewherePrefs.setState({ showUsageInChat })
   touchSettingsDomain('prefs')
   emitSyncLocalChange('settings')
+  return saved
 }
 
-export const setTitleModel = (model: string) => {
+export const setTitleModel = (model: string): boolean => {
   const titleModel = model.trim()
+  let saved = true
   try {
     if (titleModel) {
       localStorage.setItem(TITLE_MODEL_KEY, titleModel)
@@ -82,44 +85,51 @@ export const setTitleModel = (model: string) => {
       localStorage.removeItem(TITLE_MODEL_KEY)
     }
   } catch {
-    // 隐私模式或存储受限时仍更新内存态
+    saved = false
   }
   useElsewherePrefs.setState({ titleModel })
   touchSettingsDomain('prefs')
   emitSyncLocalChange('settings')
+  return saved
 }
 
-export const setBackgroundKeepAlive = (backgroundKeepAlive: boolean) => {
-  writeBoolPref(BACKGROUND_KEEP_ALIVE_KEY, backgroundKeepAlive)
+export const setBackgroundKeepAlive = (backgroundKeepAlive: boolean): boolean => {
+  const saved = writeBoolPref(BACKGROUND_KEEP_ALIVE_KEY, backgroundKeepAlive)
   useElsewherePrefs.setState({ backgroundKeepAlive })
+  return saved
 }
 
-export const setBackgroundNotify = (backgroundNotify: boolean) => {
-  writeBoolPref(BACKGROUND_NOTIFY_KEY, backgroundNotify)
+export const setBackgroundNotify = (backgroundNotify: boolean): boolean => {
+  const saved = writeBoolPref(BACKGROUND_NOTIFY_KEY, backgroundNotify)
   useElsewherePrefs.setState({ backgroundNotify })
+  return saved
 }
 
-export const setNotificationPermissionAsked = (notificationPermissionAsked: boolean) => {
-  writeBoolPref(NOTIFICATION_PERMISSION_ASKED_KEY, notificationPermissionAsked)
+export const setNotificationPermissionAsked = (notificationPermissionAsked: boolean): boolean => {
+  const saved = writeBoolPref(NOTIFICATION_PERMISSION_ASKED_KEY, notificationPermissionAsked)
   useElsewherePrefs.setState({ notificationPermissionAsked })
+  return saved
 }
 
-export const setSliceLongImage = (sliceLongImage: boolean) => {
-  writeBoolPref(SLICE_LONG_IMAGE_KEY, sliceLongImage)
+export const setSliceLongImage = (sliceLongImage: boolean): boolean => {
+  const saved = writeBoolPref(SLICE_LONG_IMAGE_KEY, sliceLongImage)
   useElsewherePrefs.setState({ sliceLongImage })
   touchSettingsDomain('prefs')
   emitSyncLocalChange('settings')
+  return saved
 }
 
-export const setCustomPdfMode = (customPdfMode: 'auto' | 'local') => {
+export const setCustomPdfMode = (customPdfMode: 'auto' | 'local'): boolean => {
+  let saved = true
   try {
     localStorage.setItem(CUSTOM_PDF_MODE_KEY, customPdfMode)
   } catch {
-    // 隐私模式或存储受限时仍更新内存态
+    saved = false
   }
   useElsewherePrefs.setState({ customPdfMode })
   touchSettingsDomain('prefs')
   emitSyncLocalChange('settings')
+  return saved
 }
 
 export const hydrateSyncedPrefs = (patch: {
@@ -127,18 +137,20 @@ export const hydrateSyncedPrefs = (patch: {
   titleModel?: string
   sliceLongImage?: boolean
   customPdfMode?: 'auto' | 'local'
-}) =>
+}): boolean =>
   withSyncSuppressed(() => {
-    if (patch.showUsageInChat !== undefined) {
-      setShowUsageInChat(patch.showUsageInChat)
+    let saved = true
+    if (patch.showUsageInChat !== undefined && !setShowUsageInChat(patch.showUsageInChat)) {
+      saved = false
     }
-    if (patch.titleModel !== undefined) {
-      setTitleModel(patch.titleModel)
+    if (patch.titleModel !== undefined && !setTitleModel(patch.titleModel)) {
+      saved = false
     }
-    if (patch.sliceLongImage !== undefined) {
-      setSliceLongImage(patch.sliceLongImage)
+    if (patch.sliceLongImage !== undefined && !setSliceLongImage(patch.sliceLongImage)) {
+      saved = false
     }
-    if (patch.customPdfMode !== undefined) {
-      setCustomPdfMode(patch.customPdfMode)
+    if (patch.customPdfMode !== undefined && !setCustomPdfMode(patch.customPdfMode)) {
+      saved = false
     }
+    return saved
   })

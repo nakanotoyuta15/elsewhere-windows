@@ -848,11 +848,11 @@ export const existingFileIds = async (ids: string[]): Promise<Set<string>> => {
   })
   return found
 }
-export const renameSession = (id: string, title: string) =>
+export const renameSession = (id: string, title: string, updatedAt = Date.now()) =>
   run(async () => {
     const session = await readSession(id)
     if (session) {
-      await write({ sessions: [{ ...session, title }] })
+      await write({ sessions: [{ ...session, title, updatedAt }] })
     }
   })
 export const deleteSession = (id: string) =>

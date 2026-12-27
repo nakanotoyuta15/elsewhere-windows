@@ -149,6 +149,11 @@ const readDeepSeekKeyFromStorage = (): string => {
 }
 
 export const isDesktopSpeechRecognitionAvailable = (): boolean => {
+  // Electron exposes the Chromium Web Speech API surface without Google's private service
+  // key, so recognition.start() always fails with network/service-not-allowed errors.
+  if (desktop) {
+    return false
+  }
   if (typeof window === 'undefined') {
     return false
   }
@@ -176,6 +181,24 @@ export const isSystemTtsSupported = (): boolean => {
   }
   return typeof window !== 'undefined' && 'speechSynthesis' in window
 }
+
+/**
+ * Synced configs keep the originating provider id; non-Android builds can only play Edge TTS
+ * through the system speech engine, so playback and settings map it at the user boundary.
+ */
+export const getEffectiveTtsProvider = (
+  provider: TtsProviderId,
+  isAndroid = Boolean(android)
+): TtsProviderId => (provider === 'edge' && !isAndroid ? 'system' : provider)
+
+/**
+ * Stored config keeps the cross-platform provider id so synced settings round-trip losslessly;
+ * desktop environments without system ASR transparently fall back to the OpenAI-compatible provider.
+ */
+export const getEffectiveAsrProvider = (provider: AsrProviderId): AsrProviderId =>
+  provider === 'system' && !isSystemAsrSupported() && typeof window !== 'undefined'
+    ? 'openai'
+    : provider
 
 export const normalizeVoiceBaseUrl = (raw: string): string => {
   const trimmed = raw.trim()
@@ -261,11 +284,8 @@ export const resolveDefaultVoiceConfig = (env: {
   systemAsrLanguage: 'auto',
 })
 
-const isTtsProviderId = (value: unknown, isAndroid: boolean): value is TtsProviderId =>
-  value === 'deepseek' ||
-  value === 'openai' ||
-  value === 'system' ||
-  (value === 'edge' && isAndroid)
+const isTtsProviderId = (value: unknown): value is TtsProviderId =>
+  value === 'deepseek' || value === 'openai' || value === 'system' || value === 'edge'
 
 const isAsrProviderId = (value: unknown): value is AsrProviderId =>
   value === 'deepseek' || value === 'openai' || value === 'system'
@@ -279,7 +299,7 @@ const isOpenAiTtsPresetId = (value: unknown): value is OpenAiTtsPresetId =>
 const isOpenAiAsrPresetId = (value: unknown): value is OpenAiAsrPresetId =>
   typeof value === 'string' && Object.hasOwn(OPENAI_ASR_PRESETS, value)
 
-const normalizeConfig = (raw: unknown, fallback: VoiceConfig, isAndroid: boolean): VoiceConfig => {
+const normalizeConfig = (raw: unknown, fallback: VoiceConfig): VoiceConfig => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return fallback
   }
@@ -298,9 +318,7 @@ const normalizeConfig = (raw: unknown, fallback: VoiceConfig, isAndroid: boolean
       : {}
 
   return {
-    ttsProvider: isTtsProviderId(obj.ttsProvider, isAndroid)
-      ? obj.ttsProvider
-      : fallback.ttsProvider,
+    ttsProvider: isTtsProviderId(obj.ttsProvider) ? obj.ttsProvider : fallback.ttsProvider,
     edgeVoiceId:
       typeof obj.edgeVoiceId === 'string' && obj.edgeVoiceId.trim()
         ? obj.edgeVoiceId.trim()
@@ -407,7 +425,7 @@ const loadInitialVoiceConfig = (): VoiceConfig => {
     return fallback
   }
   try {
-    return normalizeConfig(JSON.parse(raw), fallback, isAndroid)
+    return normalizeConfig(JSON.parse(raw), fallback)
   } catch {
     return fallback
   }
@@ -423,21 +441,22 @@ export const useVoiceConfig = create<VoiceStoreState>(() => ({
   secrets: loadSecrets(),
 }))
 
-const updateConfig = (updater: (current: VoiceConfig) => VoiceConfig) => {
+const updateConfig = (updater: (current: VoiceConfig) => VoiceConfig): boolean => {
   const next = updater(useVoiceConfig.getState().config)
-  writeStorage(VOICE_CONFIG_STORAGE_KEY, JSON.stringify(next))
+  const saved = writeStorage(VOICE_CONFIG_STORAGE_KEY, JSON.stringify(next))
   useVoiceConfig.setState({ config: next })
   touchSettingsDomain('voice')
   emitSyncLocalChange('settings')
+  return saved
 }
 
-const updateSecrets = (patch: Partial<VoiceSecrets>) => {
+const updateSecrets = (patch: Partial<VoiceSecrets>): boolean => {
   const current = useVoiceConfig.getState().secrets
   const next: VoiceSecrets = {
     ttsApiKey: patch.ttsApiKey !== undefined ? patch.ttsApiKey.trim() : current.ttsApiKey,
     asrApiKey: patch.asrApiKey !== undefined ? patch.asrApiKey.trim() : current.asrApiKey,
   }
-  if (!persistSecrets(next)) {return}
+  if (!persistSecrets(next)) {return false}
   useVoiceConfig.setState({ secrets: next })
   if (next.ttsApiKey !== current.ttsApiKey) {
     touchCredential('tts')
@@ -446,18 +465,25 @@ const updateSecrets = (patch: Partial<VoiceSecrets>) => {
     touchCredential('asr')
   }
   emitSyncLocalChange('settings')
+  return true
 }
 
-export const hydrateSyncedVoice = (config: VoiceConfig, secrets?: Partial<VoiceSecrets>) =>
+export const hydrateSyncedVoice = (config: VoiceConfig, secrets?: Partial<VoiceSecrets>): boolean =>
   withSyncSuppressed(() => {
-    const isAndroid = Boolean(android)
     const fallback = useVoiceConfig.getState().config
-    const normalized = normalizeConfig(config, fallback, isAndroid)
-    writeStorage(VOICE_CONFIG_STORAGE_KEY, JSON.stringify(normalized))
-    useVoiceConfig.setState({ config: normalized })
+    const normalized = normalizeConfig(config, fallback)
+    let nextSecrets: VoiceSecrets | undefined
     if (secrets) {
-      updateSecrets(secrets)
+      const current = useVoiceConfig.getState().secrets
+      nextSecrets = {
+        ttsApiKey: secrets.ttsApiKey !== undefined ? secrets.ttsApiKey.trim() : current.ttsApiKey,
+        asrApiKey: secrets.asrApiKey !== undefined ? secrets.asrApiKey.trim() : current.asrApiKey,
+      }
+      if (!persistSecrets(nextSecrets)) {return false}
     }
+    const configSaved = writeStorage(VOICE_CONFIG_STORAGE_KEY, JSON.stringify(normalized))
+    useVoiceConfig.setState(nextSecrets ? { config: normalized, secrets: nextSecrets } : { config: normalized })
+    return configSaved
   })
 
 export const setTtsProvider = (ttsProvider: TtsProviderId) => {
@@ -638,7 +664,8 @@ export const isTtsReady = (
 ): boolean => {
   const isAndroid = env?.isAndroid ?? Boolean(android)
   const systemAvailable = env?.systemTtsAvailable ?? isSystemTtsSupported()
-  switch (config.ttsProvider) {
+  const provider = getEffectiveTtsProvider(config.ttsProvider, isAndroid)
+  switch (provider) {
     case 'edge':
       return isAndroid
     case 'deepseek':
@@ -662,7 +689,9 @@ export const isAsrReady = (
   env?: { systemAsrAvailable?: boolean }
 ): boolean => {
   const systemAvailable = env?.systemAsrAvailable ?? isSystemAsrSupported()
-  switch (config.asrProvider) {
+  const provider =
+    config.asrProvider === 'system' && !systemAvailable ? 'openai' : config.asrProvider
+  switch (provider) {
     case 'deepseek':
       return Boolean(deepSeekApiKey?.trim())
     case 'openai':
@@ -681,7 +710,7 @@ export const getAsrSummaryLabel = (
   localeOrZh: Locale | boolean
 ): string => {
   const locale = resolveLocale(localeOrZh)
-  switch (config.asrProvider) {
+  switch (getEffectiveAsrProvider(config.asrProvider)) {
     case 'deepseek':
       return 'DeepSeek'
     case 'system':

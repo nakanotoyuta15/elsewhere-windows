@@ -167,10 +167,8 @@ const SettingsContent = () => {
   const activeProvider = providers.find((item) => item.id === activeModel.providerId)
   const activeModelItem = activeProvider?.models.find((item) => item.id === activeModel.modelId)
   const modelLabel = activeModelItem?.label || activeModel.modelId
-  const [voiceTab] = useState<'tts' | 'asr'>(() =>
-    useSettingsDialog.getState().section === 'voiceAsr' ? 'asr' : 'tts'
-  )
   const requested = useSettingsDialog((state) => state.section)
+  const voiceTab: 'tts' | 'asr' = requested === 'voiceAsr' ? 'asr' : 'tts'
   const section = requested === 'advanced' ? 'models' : requested === 'voiceAsr' ? 'voice' : requested
   const setSection = (value: SettingsSection) => useSettingsDialog.setState({ section: value })
   // 切换分组不丢失正在输入的 API Key 与导入状态

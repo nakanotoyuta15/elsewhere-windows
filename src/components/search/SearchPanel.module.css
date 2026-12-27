@@ -63,4 +63,8 @@
     max-width: none;
     border-left: none;
   }
+
+  [data-desktop] .panel {
+    top: var(--desktop-titlebar-height, 38px);
+  }
 }

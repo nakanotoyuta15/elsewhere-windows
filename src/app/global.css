@@ -2,6 +2,21 @@
   --app-default-viewport-height: 100vh;
   --message-list-max-width: 840px;
   --message-list-padding-horizontal: 44px;
+  --desktop-titlebar-height: 0px;
+}
+
+[data-desktop] {
+  --desktop-titlebar-height: 38px;
+}
+
+@supports (height: env(titlebar-area-height)) {
+  [data-desktop] {
+    --desktop-titlebar-height: env(titlebar-area-height, 38px);
+  }
+}
+
+[data-desktop][data-desktop-fullscreen] {
+  --desktop-titlebar-height: 0px;
 }
 
 @supports (height: 100dvh) {
@@ -19,18 +34,22 @@
 
 [data-desktop] .desktopTitlebarDrag {
   position: fixed;
-  z-index: 1000;
+  z-index: 50;
   top: 0;
   right: 138px;
   left: 0;
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  height: 38px;
+  height: var(--desktop-titlebar-height, 38px);
   padding-left: 16px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   -webkit-app-region: drag;
+}
+
+[data-desktop][data-desktop-fullscreen] .desktopTitlebarDrag {
+  display: none;
 }
 
 [data-desktop] .desktopTitlebarDrag::before {

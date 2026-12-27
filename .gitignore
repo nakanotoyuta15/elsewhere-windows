@@ -20,3 +20,4 @@ android/**/build/
 *.apk
 
 artifacts/
+/release/

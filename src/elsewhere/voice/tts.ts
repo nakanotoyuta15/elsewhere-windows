@@ -9,6 +9,7 @@ import {
   buildAudioSpeechUrl,
   buildOpenRouterSpeechModelsUrl,
   clampSpeed,
+  getEffectiveTtsProvider,
   useVoiceConfig,
 } from './config.js'
 import { cleanTextForSpeech, SpeechTextEmptyError, splitSpeechSegments } from './textClean.js'
@@ -661,7 +662,7 @@ export const playSpeech = async (options: SpeakPlaybackOptions): Promise<void> =
   const voiceState = useVoiceConfig.getState()
   const settingsState = useSettings.getState()
   const config = voiceState.config
-  const provider = overrideConfig?.provider ?? config.ttsProvider
+  const provider = getEffectiveTtsProvider(overrideConfig?.provider ?? config.ttsProvider)
 
   if (provider === 'deepseek') {
     const apiKey = settingsState.apiKey?.trim()
@@ -803,7 +804,9 @@ export const toggleVoicePreview = (
     return
   }
   const controller = new AbortController()
-  const provider = options.overrideConfig?.provider ?? useVoiceConfig.getState().config.ttsProvider
+  const provider = getEffectiveTtsProvider(
+    options.overrideConfig?.provider ?? useVoiceConfig.getState().config.ttsProvider
+  )
   const context = provider === 'system' ? null : createSpeechAudioContext(TTS_SAMPLE_RATE)
   if (context && context.state === 'suspended') {
     void context.resume().catch(() => {})

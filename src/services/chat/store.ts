@@ -255,6 +255,12 @@ const loadOriginalFile = async (sessionId: string, id: string) => {
   return undefined
 }
 const deletingSessions = new Set<string>()
+const sessionMutationVersions = new Map<string, number>()
+let sessionMutationSequence = 0
+const touchSessionMutation = (id: string) => {
+  sessionMutationVersions.set(id, ++sessionMutationSequence)
+}
+const sessionMutationVersion = (id: string) => sessionMutationVersions.get(id) ?? 0
 const deletionTasks = new Set<Promise<boolean>>()
 const streamFlushes = new Map<string, StreamFlushController>()
 let accessSequence = 0
@@ -303,6 +309,7 @@ const updateSession = (id: string, update: (session: Session) => Session) =>
     if (session === previous) {
       return state
     }
+    touchSessionMutation(id)
     return {
       sessionCache: { ...state.sessionCache, [id]: session },
       sessions: sameSummary(previous, session)
@@ -328,6 +335,7 @@ const updateReply = (sessionId: string, reply: AssistantMessage) =>
 const persist = (sessionId: string) => {
   const session = getSession(sessionId)
   if (session) {
+    touchSessionMutation(sessionId)
     unsavedSessions.add(sessionId)
     if (deletingSessions.has(sessionId)) {
       return
@@ -823,18 +831,23 @@ export const clearPendingJump = (nonce?: number) => {
 }
 
 const writeSessionTitle = (id: string, title: string, reportError = true) => {
+  if (deletingSessions.has(id)) {
+    return
+  }
+  const updatedAt = Date.now()
+  touchSessionMutation(id)
   updateBackgroundStream(id, { title })
   if (getSession(id)) {
-    updateSession(id, (session) => ({ ...session, title }))
+    updateSession(id, (session) => ({ ...session, title, updatedAt }))
     persist(id)
     return
   }
   set((state) => ({
     sessions: state.sessions.map((session) =>
-      session.id === id ? { ...session, title } : session
+      session.id === id ? { ...session, title, updatedAt } : session
     ),
   }))
-  const save = db.renameSession(id, title)
+  const save = db.renameSession(id, title, updatedAt)
   void (reportError ? save.catch(db.reportStorageError('rename session')) : save.catch(() => {}))
   emitSyncLocalChange('chats')
 }
@@ -2165,13 +2178,25 @@ export const applyRemoteSessionSync = async ({
     return new Set([...upserted.map((session) => session.id), ...deletedIds])
   }
   const epoch = historyEpoch
-  const initial = get().sessionCache
+  const initialVersions = new Map<string, number>()
+  for (const session of upserted) {
+    if (!initialVersions.has(session.id)) {
+      initialVersions.set(session.id, sessionMutationVersion(session.id))
+    }
+  }
+  for (const id of deletedIds) {
+    if (!initialVersions.has(id)) {
+      initialVersions.set(id, sessionMutationVersion(id))
+    }
+  }
+  const modified = (id: string) =>
+    epoch !== historyEpoch ||
+    get().importingHistory ||
+    Boolean(getStreamController(id)) ||
+    unsavedSessions.has(id) ||
+    sessionMutationVersion(id) !== (initialVersions.get(id) ?? 0)
   const blocked = (id: string) => {
-    if (
-      epoch !== historyEpoch || get().importingHistory || getStreamController(id) ||
-      deletingSessions.has(id) || unsavedSessions.has(id) ||
-      (initial[id] && getSession(id) && initial[id] !== getSession(id))
-    ) {
+    if (deletingSessions.has(id) || modified(id)) {
       skipped.add(id)
       return true
     }
@@ -2182,16 +2207,27 @@ export const applyRemoteSessionSync = async ({
       await db.saveSession(session)
     }
   }
+  const deleteTargets: string[] = []
   for (const id of deletedIds) {
     if (!blocked(id)) {
-      await db.deleteSession(id)
+      deleteTargets.push(id)
     }
   }
-  // Suppress only the remote UI updates, not edits made while storage was busy.
-  withSyncSuppressed(() => {
-    const safeUpserts = upserted.filter(({ id }) => !skipped.has(id) && !blocked(id))
-    const safeDeletes = deletedIds.filter((id) => !skipped.has(id) && !blocked(id))
-    for (const id of safeDeletes) {
+  const lockedDeletes = new Set<string>()
+  try {
+    for (const id of deleteTargets) {
+      // Re-check right before locking: edits to later sessions are allowed to win and
+      // must remove that id from this deletion batch.
+      if (blocked(id)) {continue}
+      deletingSessions.add(id)
+      lockedDeletes.add(id)
+      await db.deleteSession(id)
+    }
+    // Suppress only the remote UI updates, not edits made while storage was busy.
+    withSyncSuppressed(() => {
+      const safeUpserts = upserted.filter(({ id }) => !skipped.has(id) && !blocked(id))
+      const safeDeletes = deleteTargets.filter((id) => !skipped.has(id) && lockedDeletes.has(id))
+      for (const id of safeDeletes) {
       sessionLoads.delete(id)
       sessionAccess.delete(id)
       pendingFiles.delete(id)
@@ -2249,6 +2285,11 @@ export const applyRemoteSessionSync = async ({
         })
       )
     }
-  })
+    })
+  } finally {
+    for (const id of lockedDeletes) {
+      deletingSessions.delete(id)
+    }
+  }
   return skipped
 }

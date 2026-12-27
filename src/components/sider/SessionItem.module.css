@@ -49,6 +49,10 @@
   margin-left: 4px;
 }
 
+.actionOpen {
+  display: flex;
+}
+
 .actionTrigger {
   width: 44.8px;
   height: 44.8px;

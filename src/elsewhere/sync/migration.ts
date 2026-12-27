@@ -65,11 +65,8 @@ export const migrateLegacyMemoryGithubSync = (): boolean => {
       : 'main'
 
   const oldToken = getMemorySecret().trim()
-  if (oldToken) {
-    const wrote = writeSyncSecrets({ githubToken: oldToken })
-    if (wrote) {
-      setMemorySecret('')
-    }
+  if (oldToken && !writeSyncSecrets({ githubToken: oldToken })) {
+    return false
   }
 
   const base = loadCloudSyncConfig()
@@ -88,7 +85,8 @@ export const migrateLegacyMemoryGithubSync = (): boolean => {
     migratedFromMemorySync: true,
     migrationNoticeDismissed: false,
   }
-  persistCloudSyncConfig(migrated)
+  if (!persistCloudSyncConfig(migrated)) {return false}
+  if (oldToken && !setMemorySecret('')) {return false}
   updateMemoryConfig({ syncMode: 'local' })
   reloadCloudSyncConfig()
   return true

@@ -2,10 +2,11 @@
 const { describe, it, after } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { createSecretStore } = require('../electron/secrets.cjs')
 
-const root = path.resolve(__dirname, '../../../04_Temp/elsewhere-vault-unit')
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'elsewhere-vault-unit-'))
 const keys = new Set(['api-key', 'sync-secrets'])
 const fakeEncryption = {
   isEncryptionAvailable: () => true,
@@ -43,6 +44,30 @@ describe('desktop encrypted vault persistence (with an injected OS encryption st
     assert.throws(() => store.read('__proto__'))
     assert.throws(() => store.write('api-key', 'must-not-be-written'))
     assert.equal(fs.existsSync(file), false)
+  })
+  it('retries transient rename failures while writing the vault', () => {
+    fs.mkdirSync(root, { recursive: true })
+    const file = path.join(root, `retry-${process.pid}.bin`)
+    const originalRename = fs.renameSync
+    let attempts = 0
+    fs.renameSync = (from, to) => {
+      attempts += 1
+      if (attempts <= 2) {
+        const error = new Error('file is locked')
+        error.code = 'EPERM'
+        throw error
+      }
+      return originalRename(from, to)
+    }
+    try {
+      const store = createSecretStore(file, fakeEncryption, keys)
+      assert.equal(store.write('api-key', 'retry-value'), true)
+      assert.equal(attempts, 3)
+      assert.equal(createSecretStore(file, fakeEncryption, keys).read('api-key'), 'retry-value')
+    } finally {
+      fs.renameSync = originalRename
+      fs.rmSync(file, { force: true })
+    }
   })
   it('does not overwrite an unreadable credentials file', () => {
     fs.mkdirSync(root, { recursive: true })

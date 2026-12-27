@@ -7,7 +7,7 @@
 }
 
 [data-desktop] .frame {
-  top: 38px;
+  top: var(--desktop-titlebar-height, 38px);
 }
 
 .main {
@@ -240,5 +240,11 @@
     top: var(--app-viewport-top, 0px);
     bottom: auto;
     height: var(--app-viewport-height, var(--app-default-viewport-height));
+  }
+
+  [data-desktop] .frame {
+    top: var(--desktop-titlebar-height, 38px);
+    bottom: 0;
+    height: auto;
   }
 }

@@ -43,39 +43,41 @@ const readStoredConfig = (): BuiltinToolsConfig => {
   }
 }
 
-const persistConfig = (config: BuiltinToolsConfig) => {
+const persistConfig = (config: BuiltinToolsConfig): boolean => {
   if (typeof localStorage === 'undefined') {
-    return
+    return false
   }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(config))
+    return true
   } catch {
-    // Ignore storage quota or security restrictions
+    return false
   }
 }
 
 export const useBuiltinToolsConfig = create<BuiltinToolsConfig>(() => readStoredConfig())
 
-const updateConfig = (updater: (current: BuiltinToolsConfig) => BuiltinToolsConfig) => {
+const updateConfig = (
+  updater: (current: BuiltinToolsConfig) => BuiltinToolsConfig
+): boolean => {
   const next = updater(useBuiltinToolsConfig.getState())
-  persistConfig(next)
+  const saved = persistConfig(next)
   useBuiltinToolsConfig.setState(next)
   touchSettingsDomain('tools')
   emitSyncLocalChange('settings')
+  return saved
 }
 
-export const hydrateSyncedBuiltinTools = (config: BuiltinToolsConfig) =>
-  withSyncSuppressed(() => {
+export const hydrateSyncedBuiltinTools = (config: BuiltinToolsConfig): boolean =>
+  withSyncSuppressed(() =>
     updateConfig(() => ({
       pythonEnabled: config.pythonEnabled === true,
       historySearchEnabled: config.historySearchEnabled === true,
     }))
-  })
+  )
 
-export const setPythonEnabled = (pythonEnabled: boolean) => {
+export const setPythonEnabled = (pythonEnabled: boolean): boolean =>
   updateConfig((current) => ({ ...current, pythonEnabled }))
-}
 
-export const setHistorySearchEnabled = (historySearchEnabled: boolean) => {
+export const setHistorySearchEnabled = (historySearchEnabled: boolean): boolean =>
   updateConfig((current) => ({ ...current, historySearchEnabled }))
-}

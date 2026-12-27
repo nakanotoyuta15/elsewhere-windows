@@ -4,6 +4,8 @@ import {
   buildAudioSpeechUrl,
   buildAudioTranscriptionsUrl,
   buildOpenRouterSpeechModelsUrl,
+  getEffectiveAsrProvider,
+  getEffectiveTtsProvider,
   isAsrReady,
   isOpenRouterUrl,
   isTtsReady,
@@ -116,7 +118,8 @@ describe('Default voice strategy and readiness checks', () => {
     })
 
     assert.equal(isTtsReady(base, '', '', { isAndroid: true, systemTtsAvailable: true }), true)
-    assert.equal(isTtsReady(base, '', '', { isAndroid: false, systemTtsAvailable: true }), false)
+    assert.equal(isTtsReady(base, '', '', { isAndroid: false, systemTtsAvailable: true }), true)
+    assert.equal(isTtsReady(base, '', '', { isAndroid: false, systemTtsAvailable: false }), false)
     assert.equal(
       isTtsReady({ ...base, ttsProvider: 'deepseek' }, '', '', { isAndroid: true }),
       false
@@ -139,6 +142,30 @@ describe('Default voice strategy and readiness checks', () => {
       }),
       true
     )
+    assert.equal(
+      isAsrReady({ ...base, asrProvider: 'system' }, '', 'sk-asr-456', {
+        systemAsrAvailable: false,
+      }),
+      true
+    )
+  })
+
+  it('falls back from system recognition to OpenAI-compatible in desktop renderers', () => {
+    const previousWindow = (globalThis as { window?: unknown }).window
+    ;(globalThis as { window?: unknown }).window = {}
+    try {
+      assert.equal(getEffectiveAsrProvider('system'), 'openai')
+      assert.equal(getEffectiveAsrProvider('deepseek'), 'deepseek')
+      assert.equal(getEffectiveTtsProvider('edge', false), 'system')
+      assert.equal(getEffectiveTtsProvider('edge', true), 'edge')
+      assert.equal(getEffectiveTtsProvider('openai', false), 'openai')
+    } finally {
+      if (previousWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window
+      } else {
+        ;(globalThis as { window?: unknown }).window = previousWindow
+      }
+    }
   })
 })
 

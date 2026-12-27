@@ -52,6 +52,18 @@ export type AnchoredOptions = {
 const clampLeft = (left: number, width: number) =>
   Math.max(VIEWPORT_PADDING, Math.min(left, window.innerWidth - width - VIEWPORT_PADDING))
 
+/** Desktop windows reserve the native titlebar drag area above floating UI. */
+const getTopInset = () => {
+  if (typeof document === 'undefined' || !document.documentElement.hasAttribute('data-desktop')) {
+    return 0
+  }
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(
+    '--desktop-titlebar-height'
+  )
+  const value = Number.parseFloat(raw)
+  return Number.isFinite(value) ? value : 38
+}
+
 const alignLeft = (anchor: DOMRect, width: number, align: Align, alignOffset: number) => {
   if (align === 'center') {
     return clampLeft(anchor.left + anchor.width / 2 - width / 2 + alignOffset, width)
@@ -133,7 +145,8 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
       Number.parseFloat(
         document.documentElement.style.getPropertyValue('--android-button-nav-inset')
       ) || 0
-    const spaceAbove = rect.top - offset - VIEWPORT_PADDING
+    const topInset = getTopInset()
+    const spaceAbove = rect.top - offset - VIEWPORT_PADDING - topInset
     const spaceBelow =
       window.innerHeight - buttonNavigationInset - rect.bottom - offset - VIEWPORT_PADDING
 
@@ -141,7 +154,10 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
       const { width, height } = floating.getBoundingClientRect()
       const resolved = resolveSide(spaceAbove, spaceBelow, side, height)
       applyPosition({
-        top: resolved === 'top' ? rect.top - offset - height : rect.bottom + offset,
+        top:
+          resolved === 'top'
+            ? Math.max(VIEWPORT_PADDING + topInset, rect.top - offset - height)
+            : rect.bottom + offset,
         left: alignLeft(rect, width, align, alignOffset),
       })
       return
@@ -154,7 +170,7 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
     applyPosition({
       top:
         resolved === 'top'
-          ? Math.max(VIEWPORT_PADDING, rect.top - offset - height)
+          ? Math.max(VIEWPORT_PADDING + topInset, rect.top - offset - height)
           : rect.bottom + offset,
       right: Math.max(VIEWPORT_PADDING, window.innerWidth - rect.right),
       maxHeight: height,

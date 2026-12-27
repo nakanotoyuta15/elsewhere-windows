@@ -216,6 +216,7 @@ const fetchOfficialBalance = async (apiKey: string): Promise<unknown> => {
       credentials: 'omit',
     })
     if (!response.ok) {
+      void response.body?.cancel()
       throw new Error(`HTTP ${response.status}`)
     }
     return (await response.json()) as unknown

@@ -1,7 +1,7 @@
 .overlay {
   --overlay-opacity: 0.36;
   position: fixed;
-  top: 0;
+  top: var(--desktop-titlebar-height, 0px);
   right: 0;
   bottom: var(--android-button-nav-inset, 0px);
   left: 0;

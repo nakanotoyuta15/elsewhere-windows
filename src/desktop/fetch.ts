@@ -1,6 +1,36 @@
 import { desktop } from './bridge.js'
+import { formatText } from '../elsewhere/text.js'
+import { useSettings } from '../services/settings.js'
 
 export type AppFetch = (input: string, init?: RequestInit) => Promise<Response>
+
+const DESKTOP_ERROR_TEXT: Record<string, [string, string]> = {
+  'desktop-network-too-many-requests': ['并行请求过多，请稍后重试。', 'Too many concurrent requests. Try again shortly.'],
+  'desktop-network-idle-timeout': ['连接长时间没有响应，请重试。', 'The connection stopped responding. Please try again.'],
+  'desktop-network-lifetime-timeout': ['单次请求超过 30 分钟，请重试。', 'A request exceeded 30 minutes. Please try again.'],
+  'desktop-network-redirect-not-allowed': ['此接口不允许重定向，请在设置中填写最终服务地址。', 'This endpoint does not allow redirects. Enter the final service URL in settings.'],
+  'desktop-network-too-many-redirects': ['服务器重定向次数过多。', 'Too many redirects from the server.'],
+  'desktop-network-cross-origin-redirect-blocked': ['服务器重定向到了其他地址。为保护密钥和请求内容，请直接配置最终服务地址。', 'The server redirected to a different address. To protect your key and request content, configure the final service URL directly.'],
+  'desktop-network-cancelled': ['请求已取消', 'Request cancelled'],
+  'desktop-network-window-closed': ['窗口已关闭', 'Window closed'],
+  'desktop-network-exiting': ['应用正在退出', 'Application is exiting'],
+  'desktop-network-renderer-gone': ['渲染进程已退出', 'Renderer process exited'],
+  'desktop-network-page-reloaded': ['页面已重新加载', 'Page reloaded'],
+  'desktop-network-duplicate-request': ['请求标识重复', 'Duplicate request identifier'],
+}
+const translateDesktopError = (message: string): string => {
+  const text = DESKTOP_ERROR_TEXT[message]
+  if (!text) {return message}
+  return formatText(useSettings.getState().locale, text[0], text[1])
+}
+const localizeDesktopError = (error: unknown): unknown => {
+  if (!(error instanceof Error) || error.name === 'AbortError') {return error}
+  const message = translateDesktopError(error.message)
+  if (message === error.message) {return error}
+  const localized = new Error(message)
+  localized.name = error.name
+  return localized
+}
 const browserFetch = globalThis.fetch as unknown as AppFetch
 const MAX_REQUEST_BYTES = 64 * 1024 * 1024
 
@@ -18,7 +48,7 @@ export const desktopFetch: AppFetch = async (input, init) => {
   if (request.body && request.method !== 'GET' && request.method !== 'HEAD') {
     // Let Request encode FormData and its matching Content-Type boundary together.
     body = await request.arrayBuffer()
-    if (body.byteLength > MAX_REQUEST_BYTES) {throw new Error('附件或请求超过 Windows 版单次 64 MB 的限制。')}
+    if (body.byteLength > MAX_REQUEST_BYTES) {throw new Error(formatText(useSettings.getState().locale, '附件或请求超过 Windows 版单次 64 MB 的限制。', 'Attachments or requests exceed the Windows build limit of 64 MB.'))}
   }
   if (signal.aborted) {throw abortReason()}
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined
@@ -61,7 +91,7 @@ export const desktopFetch: AppFetch = async (input, init) => {
     else {
       finished = true
       if (event.type === 'end') {controller?.close()}
-      else {controller?.error(new Error(event.message))}
+      else {controller?.error(new Error(translateDesktopError(event.message)))}
       cleanup()
     }
   })
@@ -101,7 +131,7 @@ export const desktopFetch: AppFetch = async (input, init) => {
     finished = true
     bridge.cancelRequest(id)
     cleanup()
-    throw error
+    throw localizeDesktopError(error)
   }
 }
 
